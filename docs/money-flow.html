@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CoinSorter money flow</title>
+<style>
+:root{--bg:#ffffff;--ink:#1f1f1d;--sub:#55544f;--goalF:#eeedfe;--goalS:#534ab7;--keepF:#e1f5ee;--keepS:#0f6e56;--catF:#f4f2ec;--catS:#8a8880;--flow:#1d9e75;--goalL:#7f77dd;--det:#e6f1fb;--detT:#0c447c;--man:#eaf3de;--manT:#27500a;--aut:#dcd8fb;--autT:#3c3489;--vw:#ebe9e2;--vwT:#3a3a37}
+@media (prefers-color-scheme:dark){:root{--bg:#1e1e1c;--ink:#f0efea;--sub:#bdbbb2;--goalF:#2e2a63;--goalS:#afa9ec;--keepF:#0a3d31;--keepS:#5dcaa5;--catF:#2c2c29;--catS:#8f8d85;--flow:#5dcaa5;--goalL:#afa9ec;--det:#0c447c;--detT:#d6e9fb;--man:#27500a;--manT:#e0efcc;--aut:#3c3489;--autT:#e4e1fc;--vw:#444441;--vwT:#e8e6de}}
+body{margin:0;background:var(--bg);font-family:"Segoe UI",system-ui,sans-serif}
+.wrap{overflow-x:auto;padding:12px}
+svg{display:block;width:100%;min-width:900px;max-width:1100px;height:auto;margin:0 auto}
+text{fill:var(--ink);font-size:15px;text-anchor:middle;dominant-baseline:central}
+.s{font-size:13px;fill:var(--sub)}
+.h{font-size:18px;font-weight:600}
+.b{font-size:21px;font-weight:600}
+.x{font-size:26px;font-weight:600}
+.k{font-weight:600}
+.l{text-anchor:start}
+rect,circle{stroke-width:1.5}
+.goal{fill:var(--goalF);stroke:var(--goalS)}
+.keep{fill:var(--keepF);stroke:var(--keepS)}
+.cat{fill:var(--catF);stroke:var(--catS)}
+.view{fill:var(--bg);stroke:var(--catS);stroke-dasharray:6 5}
+.flow{fill:none;stroke:var(--flow);stroke-width:3.5;marker-end:url(#af)}
+.stem{fill:none;stroke:var(--flow);stroke-width:3.5}
+.gl{fill:none;stroke:var(--goalL);stroke-width:3;stroke-dasharray:8 6}
+.ga{marker-end:url(#ag)}
+.vl{fill:none;stroke:var(--catS);stroke-width:2.5;stroke-dasharray:3 5;marker-end:url(#av)}
+.pill rect{stroke-width:1}
+.pill text{font-size:12px;font-weight:600}
+.det rect{fill:var(--det);stroke:var(--detT)}.det text{fill:var(--detT)}
+.man rect{fill:var(--man);stroke:var(--manT)}.man text{fill:var(--manT)}
+.aut rect{fill:var(--aut);stroke:var(--autT)}.aut text{fill:var(--autT)}
+.vw rect{fill:var(--vw);stroke:var(--vwT)}.vw text{fill:var(--vwT)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<svg viewBox="0 0 1100 1912" role="img" aria-labelledby="t d">
+<title id="t">CoinSorter: where the money comes in and where it goes</title>
+<desc id="d">Goals in any timing become monthly figures. The Spending Budget and Scheduled Total set what each paycheck distributes. Funds receive half of the monthly Funds goal per paycheck and release about 23 percent each Friday to Spending. Sweep Budgets moves what is above the weekly goal into Savings 80 percent, Emergency 10 percent and Retirement 10 percent, which feed Exchange and Reserves.</desc>
+<defs>
+<marker id="af" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="13" markerHeight="13" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--flow)"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="13" markerHeight="13" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--goalL)"/></marker>
+<marker id="av" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--catS)"/></marker>
+</defs>
+
+<text class="x" x="550" y="26">Where the money comes in and where it goes</text>
+<g class="pill det"><rect x="62" y="52" width="70" height="20" rx="10"/><text x="97" y="62">detect</text></g>
+<g class="pill man"><rect x="142" y="52" width="100" height="20" rx="10"/><text x="192" y="62">manual click</text></g>
+<g class="pill aut"><rect x="252" y="52" width="116" height="20" rx="10"/><text x="310" y="62">auto or manual</text></g>
+<g class="pill vw"><rect x="378" y="52" width="100" height="20" rx="10"/><text x="428" y="62">display only</text></g>
+<path class="stem" d="M520 62H566"/><text class="s l" x="576" y="62">money moves</text>
+<path class="gl" d="M700 62H746"/><text class="s l" x="756" y="62">a goal sets an amount</text>
+<text class="s" x="550" y="92">P paycheck · B Scheduled Total · G Total Budget per month · f Overage (Funds) Multiplier · s Spending Multiplier · U spent · f and s start at 1.00</text>
+
+<text class="k" x="550" y="118">Every goal, whatever its timing, is read as one monthly figure</text>
+<rect class="goal" x="20" y="132" width="250" height="52" rx="8"/>
+<rect class="goal" x="290" y="132" width="250" height="52" rx="8"/>
+<rect class="goal" x="560" y="132" width="250" height="52" rx="8"/>
+<rect class="goal" x="830" y="132" width="250" height="52" rx="8"/>
+<text class="k" x="145" y="148">Weekly goal</text><text class="s" x="145" y="168">× 4.35</text>
+<text class="k" x="415" y="148">Monthly goal</text><text class="s" x="415" y="168">× 1</text>
+<text class="k" x="685" y="148">Yearly or longer</text><text class="s" x="685" y="168">÷ months in the cycle</text>
+<text class="k" x="955" y="148">Save by a date</text><text class="s" x="955" y="168">amount left ÷ months to go</text>
+<path class="gl" d="M145 184V198H955V184M415 184V198M685 184V198"/>
+<path class="gl ga" d="M205 198V216"/><path class="gl ga" d="M895 198V216"/>
+
+<rect class="goal" x="20" y="218" width="370" height="120" rx="12"/>
+<text class="h" x="205" y="244">Budget · Spending Budget</text>
+<text x="205" y="272">Total Budget (G) × Overage Multiplier (f)</text>
+<text x="205" y="294">= Total Adjusted Budget</text>
+<text class="s" x="205" y="320">Save writes weekly Spending goals and Funds goals</text>
+<g class="pill man"><rect x="282" y="208" width="100" height="20" rx="10"/><text x="332" y="218">manual click</text></g>
+<rect class="goal" x="420" y="218" width="260" height="120" rx="12"/>
+<text class="h" x="550" y="242">Combined</text>
+<text class="x" x="550" y="274">B + f × G</text>
+<text class="s" x="550" y="304">Scheduled Total +</text>
+<text class="s" x="550" y="322">Total Adjusted Budget</text>
+<rect class="cat" x="710" y="218" width="370" height="120" rx="12"/>
+<text class="h" x="895" y="244">Scheduled Total (B)</text>
+<text x="895" y="272">Bills · Subscriptions · Provisions</text>
+<text x="895" y="294">Credit Cards · Reserves</text>
+<text class="s" x="895" y="320">Fixed goals. The Schedule page shows and edits them</text>
+<path class="gl ga" d="M390 278H418"/><path class="gl ga" d="M710 278H682"/>
+
+<rect class="cat" x="220" y="376" width="280" height="90" rx="12"/>
+<text class="h" x="360" y="402">Income: paycheck</text>
+<text class="s" x="360" y="426">Distribution Rules match payee, days, memo</text>
+<text class="s" x="360" y="446">Check Rules or Automatic check</text>
+<g class="pill det"><rect x="418" y="366" width="70" height="20" rx="10"/><text x="453" y="376">detect</text></g>
+<rect class="cat" x="520" y="376" width="260" height="90" rx="12"/>
+<text class="h" x="650" y="402">Income: other deposits</text>
+<text class="s" x="650" y="426">Home page, Ready to Assign</text>
+<text class="s" x="650" y="446">pre-filled with Bi-Weekly Goals</text>
+<g class="pill man"><rect x="670" y="366" width="100" height="20" rx="10"/><text x="720" y="376">manual click</text></g>
+<rect class="view" x="810" y="376" width="270" height="90" rx="12"/>
+<text class="h" x="945" y="402">Home page</text>
+<text class="s" x="945" y="426">categories, accounts, Sweep Amount,</text>
+<text class="s" x="945" y="446">Mortgage and Exchange summaries</text>
+<g class="pill vw"><rect x="972" y="366" width="100" height="20" rx="10"/><text x="1022" y="376">display only</text></g>
+<path class="flow" d="M360 466V504"/><path class="flow" d="M650 466V504"/>
+
+<rect class="cat" x="220" y="506" width="560" height="150" rx="12"/>
+<text class="h" x="500" y="530">Distribute · paycheck on Distribution, deposit on Home</text>
+<text x="500" y="557">Starts from the saved Template, or from the goal buttons</text>
+<text class="s" x="500" y="579">Weekly · Bi-Weekly · Monthly · Remaining Goal · Quick: scale % and split</text>
+<text class="k" x="500" y="601">Bi-Weekly = monthly goals ÷ 2, weekly goals × 2</text>
+<text class="s" x="500" y="623">Hide Spending here, because Funds Day feeds it</text>
+<text class="s" x="500" y="642">Never more than the paycheck · the Distribution Log can reverse it</text>
+<g class="pill man"><rect x="670" y="496" width="100" height="20" rx="10"/><text x="720" y="506">manual click</text></g>
+
+<path class="gl" d="M100 338V551"/>
+<rect class="goal" x="20" y="551" width="160" height="60" rx="8"/>
+<text class="s" x="100" y="568">50% of monthly</text><text class="b" x="100" y="593">× f</text>
+<path class="gl ga" d="M180 581H218"/>
+
+<path class="flow" d="M295 656V694"/><path class="flow" d="M500 656V694"/><path class="flow" d="M705 656V694"/>
+<path class="flow" d="M780 581H945V694"/>
+<rect class="cat" x="220" y="696" width="150" height="100" rx="12"/>
+<text class="k" x="295" y="718">Not assigned</text>
+<text x="295" y="743">P − (B + fG) ÷ 2</text>
+<text class="s" x="295" y="765">stays in</text><text class="s" x="295" y="782">Ready to Assign</text>
+<rect class="keep" x="390" y="696" width="220" height="100" rx="12"/>
+<text class="h" x="500" y="718">Funds</text>
+<text class="x" x="500" y="747">+ f × G ÷ 2</text>
+<text class="s" x="500" y="778">= 2.17 weeks of goals × f</text>
+<rect class="cat" x="630" y="696" width="150" height="100" rx="12"/>
+<text class="k" x="705" y="718">Savings</text>
+<text class="s" x="705" y="743">if you assign it</text><text class="s" x="705" y="762">straight here,</text><text class="s" x="705" y="781">it joins Exchange</text>
+<rect class="cat" x="810" y="696" width="270" height="100" rx="12"/>
+<text class="h" x="945" y="718">Scheduled categories</text>
+<text class="b" x="945" y="744">+ B ÷ 2</text>
+<text class="s" x="945" y="767">Bills, Subscriptions, Provisions,</text><text class="s" x="945" y="784">Credit Cards, Reserves</text>
+
+<path class="flow" d="M440 796V834"/>
+<rect class="cat" x="220" y="836" width="420" height="100" rx="12"/>
+<text class="h" x="430" y="857">Funds Day Transfer · Fridays</text>
+<text class="k" x="430" y="882">each Friday: s × G ÷ 4.35</text>
+<text class="s" x="430" y="904">Spending Multiplier (s) × each linked weekly goal</text>
+<text class="s" x="430" y="922">weekly or monthly rule · editing keeps f 0.10 or more above s</text>
+<g class="pill aut"><rect x="514" y="826" width="116" height="20" rx="10"/><text x="572" y="836">auto or manual</text></g>
+<path class="gl" d="M100 611V856"/>
+<rect class="goal" x="20" y="856" width="160" height="60" rx="8"/>
+<text class="s" x="100" y="873">23% of monthly</text><text class="b" x="100" y="898">× s</text>
+<path class="gl ga" d="M180 886H218"/>
+<path class="flow" d="M640 886H662"/>
+<circle class="keep" cx="730" cy="886" r="66"/>
+<text class="k" x="730" y="860">Stays in Funds</text>
+<text class="b" x="730" y="887">(f − s) × G</text>
+<text class="s" x="730" y="914">the linchpin</text>
+
+<path class="flow" d="M945 796V904"/>
+<rect class="cat" x="810" y="906" width="270" height="140" rx="12"/>
+<text class="h" x="945" y="934">Money out</text>
+<text x="945" y="964">bills paid and everyday spending</text>
+<text class="s" x="945" y="996">The Transactions page shows it all,</text>
+<text class="s" x="945" y="1016">including CoinSorter's own moves</text>
+
+<path class="flow" d="M440 936V974"/>
+<rect class="cat" x="220" y="976" width="420" height="70" rx="12"/>
+<text class="h" x="430" y="999">Spending</text>
+<text x="430" y="1025">everyday use: you spend U</text>
+<path class="flow" d="M640 1011H808"/>
+
+<path class="flow" d="M440 1046V1084"/>
+<rect class="cat" x="220" y="1086" width="420" height="100" rx="12"/>
+<text class="h" x="430" y="1109">Sweep Budgets · its own day</text>
+<text class="k" x="430" y="1138">swept = balance − 1 weekly goal</text>
+<text class="s" x="430" y="1165">Sweep ticked on Budget and linked to Savings</text>
+<g class="pill aut"><rect x="514" y="1076" width="116" height="20" rx="10"/><text x="572" y="1086">auto or manual</text></g>
+<path class="gl" d="M100 916V1106"/>
+<rect class="goal" x="20" y="1106" width="160" height="60" rx="8"/>
+<text class="s" x="100" y="1123">100% of the goal</text><text class="b" x="100" y="1148">× 1</text>
+<path class="gl ga" d="M180 1136H218"/>
+
+<path class="vl" d="M945 1046V1084"/>
+<rect class="view" x="810" y="1086" width="270" height="100" rx="12"/>
+<text class="h" x="945" y="1113">Mortgage and Debt</text>
+<text class="s" x="945" y="1140">Mortgage: extra payments, PMI, payoff</text>
+<text class="s" x="945" y="1162">Planning · Debt: avalanche or snowball</text>
+<g class="pill vw"><rect x="972" y="1076" width="100" height="20" rx="10"/><text x="1022" y="1086">display only</text></g>
+
+<path class="stem" d="M440 1186V1216"/>
+<path class="flow" d="M440 1216H310V1244"/><path class="flow" d="M440 1216H510V1244"/><path class="flow" d="M440 1216H710V1244"/>
+<rect class="keep" x="220" y="1246" width="180" height="90" rx="12"/>
+<rect class="keep" x="420" y="1246" width="180" height="90" rx="12"/>
+<rect class="keep" x="620" y="1246" width="180" height="90" rx="12"/>
+<text class="x" x="310" y="1270">80%</text><text class="k" x="310" y="1299">Savings</text><text class="s" x="310" y="1319">the linked category</text>
+<text class="x" x="510" y="1270">10%</text><text class="k" x="510" y="1299">Emergency</text><text class="s" x="510" y="1319">in Reserves</text>
+<text class="x" x="710" y="1270">10%</text><text class="k" x="710" y="1299">Retirement</text><text class="s" x="710" y="1319">in Reserves</text>
+
+<path class="flow" d="M310 1336V1374"/><path class="flow" d="M510 1336V1374"/><path class="flow" d="M710 1336V1356H830V1374"/>
+<rect class="keep" x="190" y="1376" width="250" height="160" rx="12"/>
+<text class="h" x="315" y="1400">Exchange</text>
+<text class="s" x="315" y="1426">Savings become shared funds</text>
+<text class="s" x="315" y="1446">group limits ($ or %), rest shared</text>
+<text class="s" x="315" y="1466">less money pinned to items</text>
+<text class="k" x="315" y="1491">Price · Quantity · Priority</text>
+<text class="s" x="315" y="1517">buying a wish is money out</text>
+<g class="pill vw"><rect x="338" y="1366" width="100" height="20" rx="10"/><text x="388" y="1376">display only</text></g>
+<rect class="keep" x="460" y="1376" width="300" height="160" rx="12"/>
+<text class="h" x="610" y="1400">Reserves · Emergency</text>
+<text class="k" x="610" y="1425">Coverage = balance ÷ target</text>
+<text class="s" x="610" y="1449">6-Month Target (adjustable), built from</text>
+<text class="s" x="610" y="1469">Credit Cards, Bills, Funds,</text>
+<text class="s" x="610" y="1487">Subscriptions and Spending</text>
+<text class="s" x="610" y="1515">shared out by Group Priority</text>
+<g class="pill vw"><rect x="652" y="1366" width="100" height="20" rx="10"/><text x="702" y="1376">display only</text></g>
+<rect class="keep" x="780" y="1376" width="300" height="160" rx="12"/>
+<text class="h" x="930" y="1400">Reserves · Retirement</text>
+<text class="k" x="930" y="1426">balance against its goal</text>
+<text class="s" x="930" y="1457">Investments page: Schwab accounts,</text>
+<text class="s" x="930" y="1476">viewed, not moved by CoinSorter</text>
+<text class="s" x="930" y="1510">Planning · Savings: growth calculator</text>
+<g class="pill vw"><rect x="972" y="1366" width="100" height="20" rx="10"/><text x="1022" y="1376">display only</text></g>
+
+<path class="gl" d="M100 1166V1550"/>
+<rect class="goal" x="20" y="1550" width="160" height="60" rx="8"/>
+<text class="s" x="100" y="1567">Emergency target</text><text class="b" x="100" y="1592">× 6 months</text>
+<path class="gl ga" d="M180 1580H610V1538"/>
+
+<rect class="goal" x="20" y="1630" width="1060" height="184" rx="12"/>
+<text class="h" x="550" y="1655">Combined = Scheduled Total + Total Budget × Overage Multiplier</text>
+<text class="x" x="550" y="1693">f × G = spent + swept + stays in Funds</text>
+<text x="550" y="1728">swept = s × G − spent (restraint saves extra) · stays = (f − s) × G (the gap saves for certain)</text>
+<text x="550" y="1756">26 paychecks fill 13 months of Funds, while Fridays release about 12</text>
+<text class="s" x="550" y="1788">Change one goal and the goal-based fill, Friday amount, sweep line and Emergency target move with it</text>
+
+<rect class="cat" x="20" y="1832" width="1060" height="68" rx="12"/>
+<text class="s" x="550" y="1854">Settings menu: Refresh brings YNAB in · Check Rules finds paychecks · Local Testing previews moves and goal edits without writing</text>
+<text class="s" x="550" y="1878">Each move is logged and can be reversed · Edit Mode reveals editing controls · Guide and Test sit outside this flow</text>
+</svg>
+</div>
+</body>
+</html>

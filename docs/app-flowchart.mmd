@@ -1,0 +1,403 @@
+%% CoinSorter — full system flowchart
+%% Layers, top to bottom: outside world -> HTTP gate -> clients -> tRPC routers
+%% -> services -> database -> external APIs. Solid arrow = normal call/data flow.
+%% Dotted arrow = read-only/derived. Thick arrow = a REAL write to YNAB.
+%% See docs/APP-OVERVIEW.md for the prose behind every box.
+
+flowchart TD
+
+%% ───────────────────────── OUTSIDE WORLD ─────────────────────────
+subgraph OUT["Outside world"]
+    USER(["You, in a browser"])
+    PHONE(["Your Android phone"])
+    VCRON(["Vercel Cron<br/>13:00 and 14:00 UTC daily"])
+    YNAB[("YNAB v1 API<br/>/plans/{id}/...<br/>200 calls/hour cap")]
+    SCHWAB[("Schwab Trader API<br/>OAuth2, 7-day refresh token")]
+    FRED[("FRED public CSV<br/>MORTGAGE30US, DPRIME")]
+    WEBPAGES[("Any shopping URL<br/>for Exchange item import")]
+end
+
+%% ───────────────────────── HTTP GATE ─────────────────────────
+subgraph GATE["apps/web HTTP layer"]
+    PROXY{"proxy.ts<br/>SITE_PASSWORD set?"}
+    LOGIN["/login page<br/>POST /api/site-auth<br/>sets coinsorter_site_auth cookie"]
+    CRONAUTH{"CRON_SECRET<br/>Bearer check"}
+    TRPCROUTE["/api/trpc/[trpc]<br/>createTRPCContext:<br/>db + YNAB client from YNAB_PAT"]
+    SCHWABCB["/api/schwab/callback<br/>OAuth redirect target"]
+    SCRAPE["/api/scrape?url=<br/>fetch + scrapeHtml"]
+end
+
+USER --> PROXY
+PROXY -- "no cookie" --> LOGIN
+LOGIN -- "valid password" --> PROXY
+PROXY -- "unset or valid cookie" --> WEBAPP
+PROXY -- "API path, no cookie" --> R401["401 JSON"]
+VCRON --> CRONAUTH
+CRONAUTH -- "carved out of gate" --> CRON1
+CRONAUTH --> CRON2
+SCHWAB -. "redirect with code" .-> SCHWABCB
+
+%% ───────────────────────── WEB APP SHELL ─────────────────────────
+subgraph WEBAPP["apps/web (Next.js 16, App Router)"]
+    direction TB
+    LAYOUT["Root layout.tsx<br/>ThemeProvider, EditModeProvider,<br/>TRPCReactProvider, Toaster"]
+    NAV["TopNav<br/>NAV_LINKS + Development dropdown<br/>amber Local Testing badge"]
+    SETTINGS["SettingsMenu gear icon<br/>owns EVERY refresh/connect action"]
+    SSR["page.tsx server shell<br/>prefetch() DB-only queries<br/>-> HydrateClient"]
+    CLIENT["page-client.tsx<br/>use client, useQuery on cached data"]
+
+    subgraph SETTINGSITEMS["SettingsMenu sections"]
+        S_LT["Local Testing toggle"]
+        S_YNAB["YNAB: Refresh categories,<br/>Refresh transactions,<br/>hourly auto-refresh toggle"]
+        S_MH["Month History refresh<br/>+ months-back setting"]
+        S_PC["Paycheck: Check Rules +<br/>automatic-check schedule"]
+        S_SCHW["Schwab: Connect, Reconnect,<br/>Refresh positions"]
+        S_EDIT["Edit Mode switch<br/>localStorage coinsorter:edit-mode"]
+        S_THEME["Light/dark toggle"]
+        S_USAGE["YNAB calls-this-hour gauge"]
+    end
+
+    subgraph PAGES["Pages (all read cached data only)"]
+        P_HOME["/ Home dashboard<br/>categories table, accounts,<br/>unreconciled + scheduled txns,<br/>Mortgage card, Investments card,<br/>Exchange card, Ready to Assign"]
+        P_DIST["/distribution<br/>rules, matches, log,<br/>Transfer section, Sweep section"]
+        P_DMATCH["/distribution/[matchId]<br/>DistributeForm standalone"]
+        P_TX["/transactions<br/>YNAB txns UNION assignment log"]
+        P_SCHED["/schedule<br/>6 goal tables: Credit Cards, Bills,<br/>Subscriptions, Provisions,<br/>Reserves, Funds"]
+        P_RES["/reserves<br/>Retirement + Emergency priority bars"]
+        P_BUDGET["/budget<br/>3 pies, Budget Targets,<br/>read-only wiring overview"]
+        P_INV["/investments<br/>Schwab portfolio"]
+        P_MORT["/mortgage<br/>amortization + payoff"]
+        P_EX["/exchange<br/>wishlist board"]
+        P_PLAN["/planning (dev menu)<br/>Savings tab: calculator<br/>Debt tab: planner<br/>/debt and /savings redirect here"]
+        P_GUIDE["/guide<br/>(dev menu) static docs"]
+        P_TEST["/test<br/>(dev menu) real-write scratchpad"]
+    end
+end
+
+PROXY --> LAYOUT
+LAYOUT --> NAV
+NAV --> SETTINGS
+SETTINGS --> SETTINGSITEMS
+LAYOUT --> SSR
+SSR --> CLIENT
+CLIENT --> PAGES
+
+%% ───────────────────────── SHARED FRONTEND PIECES ─────────────────────────
+subgraph FEPIECES["Shared frontend building blocks (apps/web/.../(app)/_components)"]
+    CATCACHE["useCategoryCache()<br/>read-only categories query"]
+    GCT["goal-category-table.tsx<br/>GoalCategoryTable, goalPeriodAmounts,<br/>computeWiredGoalByHubId,<br/>withComputedFundsGoals,<br/>budget what-if localStorage layer"]
+    SPLITGRID["CategorySplitGrid<br/>math-expression inputs,<br/>Scale/Split quick actions,<br/>hidden-category handling"]
+    DFORM["DistributeForm<br/>(match -> split)"]
+    DDFORM["DirectDistributeForm<br/>(Ready to Assign -> split)"]
+    RTFORM["RuleTemplateForm<br/>saved starting split per rule"]
+    CONFIRM["Confirm dialog<br/>item-by-item table,<br/>text depends on Local Testing"]
+    WIRING["WiringDiagram<br/>SVG wires between categories<br/>(editable only in Edit Mode)"]
+    TSEC["TransferSection<br/>Funds Day Transfer"]
+    SSEC["SweepSection<br/>Sweep Budgets"]
+    LOGCARD["LogEntryCard<br/>before / amount / after grid,<br/>Reverse + Delete"]
+    FULLWIRE["FullWiringOverview<br/>Sankey-style crossing-minimised"]
+end
+
+P_HOME --> CATCACHE
+P_BUDGET --> GCT
+P_SCHED --> GCT
+P_DIST --> DFORM
+P_DMATCH --> DFORM
+P_HOME --> DDFORM
+DFORM --> SPLITGRID
+DDFORM --> SPLITGRID
+RTFORM --> SPLITGRID
+P_DIST --> RTFORM
+DFORM --> CONFIRM
+DDFORM --> CONFIRM
+P_DIST --> TSEC
+P_DIST --> SSEC
+TSEC --> WIRING
+SSEC --> WIRING
+TSEC --> LOGCARD
+SSEC --> LOGCARD
+P_DIST --> LOGCARD
+P_BUDGET --> FULLWIRE
+
+%% ───────────────────────── tRPC ROUTERS ─────────────────────────
+subgraph ROUTERS["packages/api: appRouter (13 routers, all publicProcedure)"]
+    R_YNAB["ynab<br/>ping, refreshIfDue, usage,<br/>transactions.list/refresh/assignmentLog,<br/>monthHistory.list/refresh,<br/>setCategoryGoalTargets,<br/>testAssign..., testSetFundsPersonalGoal"]
+    R_PAY["paycheck<br/>rules CRUD + setTemplate,<br/>matches.list/delete,<br/>checkNow, checkRule, checkIfDue,<br/>usage, settings"]
+    R_DIST["distribution<br/>categories.list/refresh,<br/>apply, history.*,<br/>direct.getOrCreate/apply/reverse/delete,<br/>log.list"]
+    R_TRANS["transfer<br/>rules CRUD,<br/>history.log/reverse/delete"]
+    R_SWEEP["savingsSweep<br/>wires.set/remove/setEnabled,<br/>settings, reserveRule,<br/>history.preview/log/reverse/delete"]
+    R_RES["reservoir<br/>wires.set/remove (Funds to Spending),<br/>settings (config only)"]
+    R_SCHED["schedule<br/>hiddenCategories"]
+    R_RESV["reserves<br/>groupWeights, categoryConfig"]
+    R_FX["fundExchange<br/>board.get, groups/categories/items CRUD,<br/>reorder, move, sharedFunds"]
+    R_INV["investments<br/>status, portfolio, refresh"]
+    R_MORT["mortgage<br/>settings.get/update, marketRates"]
+    R_DEBT["debt<br/>CRUD, importSources"]
+    R_APP["appSettings<br/>localTestingEnabled, budgetOverageMultiplier,<br/>reservesMonthsFactor, ynabAutoRefreshEnabled,<br/>monthHistoryMonthsBack"]
+end
+
+TRPCROUTE --> ROUTERS
+CLIENT -- "tRPC over HTTP, superjson" --> TRPCROUTE
+
+CATCACHE --> R_DIST
+S_YNAB --> R_DIST
+S_YNAB --> R_YNAB
+S_MH --> R_YNAB
+S_PC --> R_PAY
+S_SCHW --> R_INV
+S_LT --> R_APP
+S_USAGE --> R_PAY
+P_DIST --> R_PAY
+P_DIST --> R_DIST
+TSEC --> R_TRANS
+SSEC --> R_SWEEP
+WIRING --> R_RES
+WIRING --> R_SWEEP
+P_TX --> R_YNAB
+P_BUDGET --> R_YNAB
+P_BUDGET --> R_SWEEP
+P_BUDGET --> R_RES
+P_SCHED --> R_RES
+P_SCHED --> R_YNAB
+P_SCHED --> R_SCHED
+P_RES --> R_RESV
+P_RES --> R_APP
+P_EX --> R_FX
+P_INV --> R_INV
+P_MORT --> R_MORT
+P_PLAN --> R_DEBT
+P_TEST --> R_YNAB
+
+%% ───────────────────────── SERVICES ─────────────────────────
+subgraph SERVICES["packages/api/src/services and lib: where logic actually lives"]
+    direction TB
+
+    subgraph SV_READ["Cache layer: the ONLY code that calls YNAB for reads"]
+        SV_CATC["ynab-cache.ts<br/>getCachedCategories()  DB only<br/>refreshCategoriesCache()  2 YNAB calls<br/>patchCachedCategoryGoal()"]
+        SV_TXC["ynab-transactions-cache.ts<br/>getCachedTransactions()<br/>refreshTransactionsCache()  3 YNAB calls:<br/>accounts, transactions, scheduled"]
+        SV_MHC["ynab-month-history-cache.ts<br/>manual-only, N months back"]
+        SV_AUTO["ynab-auto-refresh.ts<br/>refreshYnabCacheIfDue()<br/>hourly + under 180 calls/hr"]
+        OVERLAY["getLocalDistributionOverlay()<br/>folds every previewed split into<br/>budgeted, balance, Ready to Assign"]
+    end
+
+    subgraph SV_PAY["Paycheck detection"]
+        SV_CHECK["paycheck-check.ts<br/>runPaycheckCheck()  the ONE detector<br/>rate-limit guard, wildcard payee,<br/>date pattern, memo pattern,<br/>idempotent on ynabTransactionId"]
+        SV_LIST["listPaycheckMatches()<br/>re-filters by cached memo"]
+        SV_CHKSET["check-settings.ts<br/>checkIfDue timing"]
+    end
+
+    subgraph SV_MOVE["Money-moving engines (all branch on Local Testing)"]
+        FW{"isLocalTestingEnabled()<br/>lib/local-testing.ts"}
+        SV_DIST["distribution.ts<br/>applyDistribution / reverseDistribution"]
+        SV_DIRECT["direct-distribution.ts<br/>applyDirectDistribution / reverse"]
+        SV_TRANSH["transfer-history.ts<br/>logTransfer / reverseTransfer<br/>two legs + compensating write"]
+        SV_SWEEPH["sweep-history.ts<br/>logSweep / reverseSweep<br/>N legs with rollback"]
+        SV_SWRES["sweep-reserves.ts<br/>20% cut: Emergency 10% + Retirement 10%"]
+        SV_SEQ["lib/apply-splits-sequentially.ts<br/>one at a time, stop on first failure"]
+        SV_GOAL["set-category-goal-targets.ts<br/>real PATCH or simulated override"]
+        SV_CLEAN["local-testing-cleanup.ts<br/>toggle off = hard-delete simulated rows"]
+        SV_SCHEDMOVES["scheduled-money-moves.ts<br/>runScheduledMoneyMoves()<br/>isDueToday, server-side split math"]
+        SV_GMATH["lib/goal-math.ts<br/>server copy of amortization"]
+    end
+
+    subgraph SV_OTHER["Everything else"]
+        SV_ASSIGN["assignment-log.ts<br/>merges 4 history tables"]
+        SV_DLOG["distribution-log.ts"]
+        SV_FX["fund-exchange.ts + fund-exchange-math.ts<br/>board assembly, purchasing-power ledger,<br/>syncSharedFundsFromYnab()"]
+        SV_SCHWABP["schwab-portfolio.ts + schwab-tokens.ts<br/>getValidAccessToken()"]
+        SV_DEBTS["debt.ts<br/>resolveLiveBalance()"]
+        SV_MARKET["market-rates.ts<br/>6h in-process cache"]
+        SV_SETTINGS["app-settings.ts + singleton ensure*()"]
+        SV_PLAN["lib/ynab-plan.ts<br/>resolvePlanId() pins YNAB_BUDGET_ID"]
+    end
+end
+
+%% router -> service wiring
+R_YNAB --> SV_TXC
+R_YNAB --> SV_MHC
+R_YNAB --> SV_AUTO
+R_YNAB --> SV_GOAL
+R_YNAB --> SV_ASSIGN
+R_DIST --> SV_CATC
+R_DIST --> SV_DIST
+R_DIST --> SV_DIRECT
+R_DIST --> SV_DLOG
+R_PAY --> SV_CHECK
+R_PAY --> SV_LIST
+R_PAY --> SV_CHKSET
+R_TRANS --> SV_TRANSH
+R_SWEEP --> SV_SWEEPH
+R_FX --> SV_FX
+R_INV --> SV_SCHWABP
+R_MORT --> SV_MARKET
+R_DEBT --> SV_DEBTS
+R_APP --> SV_SETTINGS
+R_APP --> SV_CLEAN
+R_APP -. "Local Testing OFF" .-> SV_CLEAN
+
+%% cron routes
+CRON1["GET /api/cron/check-paychecks<br/>13:00 UTC<br/>skips if automaticEnabled false"]
+CRON2["GET /api/cron/run-scheduled-money-moves<br/>14:00 UTC"]
+CRON1 --> SV_CHECK
+CRON2 --> SV_SCHEDMOVES
+SV_SCHEDMOVES --> SV_GMATH
+SV_SCHEDMOVES --> SV_TRANSH
+SV_SCHEDMOVES --> SV_SWEEPH
+SV_SCHEDMOVES -- "reads categories" --> SV_CATC
+SV_SWEEPH --> SV_SWRES
+SV_SWRES -- "needs Reserves group in cache" --> SV_CATC
+
+%% the firewall
+SV_DIST --> FW
+SV_DIRECT --> FW
+SV_TRANSH --> FW
+SV_SWEEPH --> FW
+SV_GOAL --> FW
+FW -- "ON: log status previewed" --> HIST
+FW -- "ON: simulated goal" --> TBL_LTGOAL
+FW -- "OFF: sequential real PATCHes" --> SV_SEQ
+SV_SEQ ==>|"applyCategoryBudgetDelta<br/>GET month, PATCH budgeted absolute"| YNABC
+
+%% ───────────────────────── DATABASE ─────────────────────────
+subgraph DB["packages/db: Drizzle on Neon Postgres (neon-http, no transactions)"]
+    direction TB
+    subgraph DB_CFG["Disposable CONFIG: freely edit or delete"]
+        T_RULE[("paycheck_rule<br/>payee, datePattern,<br/>memoPattern, lookback,<br/>templateSplits, isActive")]
+        T_TRULE[("transfer_rule")]
+        T_WIRE[("reservoir_rule<br/>Funds to Spending wire")]
+        T_SWIRE[("savings_sweep_rule<br/>Spending to Savings wire<br/>+ sweepEnabled")]
+        T_SWSET[("sweep_settings")]
+        T_CHK[("check_settings<br/>reservoir_check_settings")]
+        T_APP[("app_settings singleton")]
+        T_MORT[("mortgage_settings")]
+        T_DEBT[("debt")]
+        T_RES[("reserve_group_weight<br/>reserve_category_config")]
+        T_SCHEDH[("schedule_hidden_category")]
+        T_FX[("fund_group, fund_category,<br/>fund_item, shared_fund")]
+    end
+    subgraph DB_CACHE["CACHES: overwritten only by refresh*"]
+        T_CATC[("ynab_category_cache<br/>groups jsonb + toBeBudgeted")]
+        T_TXC[("ynab_transaction_cache<br/>accounts, txns, scheduled")]
+        T_MHC[("ynab_category_month_history_cache")]
+        T_SCHP[("schwab_portfolio_cache")]
+        T_SCHT[("schwab_tokens")]
+        T_LOG[("ynab_api_call_log<br/>rolling-hour counter")]
+    end
+    subgraph DB_HIST["HISTORY: records that money moved. Delete is guarded"]
+        T_MATCH[("paycheck_rule_match<br/>rule name SNAPSHOT,<br/>rule FK set null on delete")]
+        HIST[("distribution_history + distribution_split<br/>direct_distribution + split<br/>transfer_history jsonb splits<br/>sweep_history jsonb splits")]
+    end
+    TBL_LTGOAL[("local_testing_category_goal_override")]
+end
+
+%% services -> tables
+SV_CHECK --> T_RULE
+SV_CHECK --> T_MATCH
+SV_CHECK --> T_LOG
+SV_CHECK -. "rate guard reads" .-> T_LOG
+SV_CHKSET --> T_CHK
+SV_LIST --> T_MATCH
+SV_LIST -. "memo cross-check" .-> T_TXC
+SV_CATC --> T_CATC
+SV_TXC --> T_TXC
+SV_MHC --> T_MHC
+SV_AUTO --> T_APP
+SV_AUTO --> T_LOG
+SV_DIST --> T_MATCH
+SV_SCHEDMOVES --> T_TRULE
+SV_SCHEDMOVES --> T_WIRE
+SV_SCHEDMOVES --> T_SWIRE
+SV_SCHEDMOVES --> T_SWSET
+OVERLAY -. "reads previewed rows" .-> HIST
+OVERLAY -. "layered over" .-> T_CATC
+SV_CATC --> OVERLAY
+SV_ASSIGN -. "reads" .-> HIST
+SV_FX --> T_FX
+SV_FX -. "syncSharedFundsFromYnab reads" .-> SV_CATC
+SV_SCHWABP --> T_SCHP
+SV_SCHWABP --> T_SCHT
+SV_DEBTS --> T_DEBT
+SV_DEBTS -. "linked balance" .-> T_TXC
+SV_DEBTS -. "mortgage link" .-> T_MORT
+SV_SETTINGS --> T_APP
+SV_CLEAN --> HIST
+SV_CLEAN --> TBL_LTGOAL
+R_PAY --> T_RULE
+R_PAY --> T_MATCH
+R_RES --> T_WIRE
+R_SWEEP --> T_SWIRE
+R_SWEEP --> T_SWSET
+R_TRANS --> T_TRULE
+R_SCHED --> T_SCHEDH
+R_RESV --> T_RES
+R_MORT --> T_MORT
+R_DEBT --> T_DEBT
+
+%% ───────────────────────── EXTERNAL CLIENTS ─────────────────────────
+subgraph PKGS["Typed HTTP wrappers"]
+    YNABC["packages/ynab-client<br/>hand-written fetch, planId everywhere<br/>allowWrites gate on mutating calls"]
+    SCHWC["packages/schwab-client<br/>accounts verified live, quotes not"]
+end
+
+SV_CATC --> YNABC
+SV_TXC --> YNABC
+SV_MHC --> YNABC
+SV_CHECK --> YNABC
+SV_GOAL --> YNABC
+SV_PLAN --> YNABC
+YNABC --> YNAB
+YNABC -. "onCall logger" .-> T_LOG
+SV_SCHWABP --> SCHWC
+SCHWC --> SCHWAB
+SV_MARKET --> FRED
+SCRAPE --> WEBPAGES
+P_EX -. "item form URL import" .-> SCRAPE
+SCHWABCB --> SV_SCHWABP
+
+%% ───────────────────────── EXPO ─────────────────────────
+subgraph EXPO["apps/expo (Android, minSdk 29, Dev Client)"]
+    direction TB
+    E_TABS["7 tabs: Home, Transactions, Exchange,<br/>Distribution, Schedule, Budget, Reserves<br/>+ exchange/add and item/[id]/edit stacks"]
+    E_SYNC["ynab-sync.tsx useYnabAutoRefresh<br/>on mount, hourly, on app resume<br/>calls ynab.refreshIfDue<br/>+ header Sync button forces a live refresh"]
+    E_TRPC["utils/api.tsx tRPC client<br/>EXPO_PUBLIC_API_URL<br/>site cookie if EXPO_PUBLIC_SITE_AUTH_TOKEN set"]
+    E_WIDGET["ExchangeWidget Android home screen<br/>widget-task-handler.ts<br/>filter store, thumbnail cache,<br/>cached board, optimistic select"]
+    E_PAYW["PaycheckWidget<br/>deliberately unregistered"]
+    E_THEME["ThemeToggle<br/>Appearance + react-native-css"]
+end
+
+PHONE --> E_TABS
+PHONE --> E_WIDGET
+E_TABS --> E_SYNC
+E_TABS --> E_TRPC
+E_WIDGET -- "fundExchange.board.get,<br/>setSelectedForPurchase" --> E_TRPC
+E_SYNC --> E_TRPC
+E_TRPC -. "HTTPS, cookie if token set" .-> PROXY
+E_TRPC --> TRPCROUTE
+
+%% ───────────────────────── PAYCHECK END-TO-END ─────────────────────────
+subgraph FLOW1["Paycheck lifecycle: the app's original purpose"]
+    direction LR
+    F1A["1. Trigger<br/>manual, opportunistic checkIfDue,<br/>or 13:00 cron"] --> F1B["2. runPaycheckCheck<br/>under 180 calls/hr?"]
+    F1B --> F1C["3. Pull candidate txns<br/>exact payee or wildcard scan"]
+    F1C --> F1D["4. Filter: inflow,<br/>day-of-month +/- tolerance,<br/>memo pattern, not seen before"]
+    F1D --> F1E["5. Insert paycheck_rule_match<br/>status matched"]
+    F1E --> F1F["6. You click Distribute on that row<br/>DistributeForm, seeded from rule template"]
+    F1F --> F1G["7. Confirm dialog -> applyDistribution"]
+    F1G --> F1H{"Local Testing?"}
+    F1H -- "on" --> F1I["status previewed<br/>overlay moves local numbers"]
+    F1H -- "off" --> F1J["status applying -> per-split PATCH<br/>-> applied or failed"]
+    F1I --> F1K["match status previewed<br/>+ processedMemo"]
+    F1J --> F1L["match status distributed or error"]
+end
+
+%% ───────────────────────── MONEY MOVES END-TO-END ─────────────────────────
+subgraph FLOW2["Daily automatic moves"]
+    direction LR
+    F2A["14:00 cron"] --> F2B["getCachedCategories<br/>none = stop"]
+    F2B --> F2C["Each active TransferRule<br/>isDueToday?"]
+    F2C --> F2D["Per wire: goalAmountForPeriod<br/>x scalarPercent / 100"]
+    F2D --> F2E["logTransfer<br/>Funds down, Spending up"]
+    F2B --> F2F["SweepSettings.enabled and due?<br/>biweekly never auto-runs"]
+    F2F --> F2G["Per sweepEnabled wire:<br/>balance minus goalTarget, if positive"]
+    F2G --> F2H["logSweep: 80% Savings,<br/>10% Emergency, 10% Retirement"]
+end

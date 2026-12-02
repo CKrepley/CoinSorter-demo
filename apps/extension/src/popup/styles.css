@@ -1,0 +1,252 @@
+/* Chrome caps a popup at 600px tall; the layout is sized to fit, and `.popup`
+   scrolls (with its scrollbar hidden) only as a safety net, e.g. when both
+   "new group" and "new category" inputs are open at once. */
+html,
+body {
+  width: 400px;
+  overflow: hidden;
+}
+
+.popup {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 600px;
+  padding: 14px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.popup::-webkit-scrollbar {
+  display: none;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.bar h1 {
+  flex: 1;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.icon-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.icon-btn:hover {
+  background: var(--secondary);
+  color: var(--foreground);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.product {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+.thumb {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  min-height: 84px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 11px;
+  text-align: center;
+}
+
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.product-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.auto {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--primary) 14%, transparent);
+  color: var(--accent-foreground);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.state {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.state p {
+  margin: 0;
+}
+
+/* Thumbnail doubles as the "edit image" button. */
+button.thumb {
+  position: relative;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+button.thumb:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.thumb-label {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 3px;
+  background: color-mix(in oklch, var(--foreground) 65%, transparent);
+  color: var(--background);
+  font-size: 10px;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+button.thumb:hover .thumb-label,
+button.thumb:focus-visible .thumb-label {
+  opacity: 1;
+}
+
+/* No image yet: the label is the content, so always show it. */
+button.thumb:not(:has(img)) .thumb-label {
+  position: static;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  opacity: 1;
+}
+
+.thumb-badge {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  background: color-mix(in oklch, var(--background) 70%, transparent);
+  backdrop-filter: blur(3px);
+}
+
+.modal {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: 0 8px 30px hsl(0 0% 0% / 0.25);
+}
+
+.modal h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.preview {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 150px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  text-align: center;
+}
+
+.preview img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.preview-error {
+  color: var(--destructive);
+}
+
+.modal-actions {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  gap: 8px;
+}
+
+.link-btn {
+  align-self: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.link-btn:hover {
+  color: var(--foreground);
+  text-decoration: underline;
+}

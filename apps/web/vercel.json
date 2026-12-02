@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    {
+      "path": "/api/cron/check-paychecks",
+      "schedule": "0 13 * * *"
+    },
+    {
+      "path": "/api/cron/run-scheduled-money-moves",
+      "schedule": "0 14 * * *"
+    }
+  ]
+}

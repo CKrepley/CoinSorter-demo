@@ -1,0 +1,41 @@
+flowchart TD
+    subgraph Triggers["Triggers"]
+        T1["Manual check<br/>(Distribution page)"]
+        T2["Opportunistic check-if-due<br/>(on app load)"]
+        T3["Daily Vercel Cron<br/>/api/cron/run-scheduled-money-moves"]
+    end
+
+    ORCH["Single orchestration function"]
+    T1 --> ORCH
+    T2 --> ORCH
+    T3 --> ORCH
+
+    subgraph YNAB["YNAB (read-only transactions)"]
+        YAPI["YNAB API<br/>packages/ynab-client"]
+    end
+
+    CACHE[("ynab_category_cache<br/>categories + Ready to Assign")]
+    REFRESH["Explicit 'Refresh from YNAB'<br/>(settings menu)"]
+    REFRESH -->|only path that calls YNAB| YAPI
+    YAPI --> CACHE
+
+    ORCH -->|fetch transactions| YAPI
+    ORCH --> RULE{"Transaction matches a<br/>paycheck_rule?<br/>payee + date pattern"}
+    RULE -->|no| IDLE["Nothing to do"]
+    RULE -->|yes| MATCH[("paycheck_rule_match<br/>history")]
+
+    MATCH --> SPLIT["User splits amount across<br/>categories (/distribution)"]
+    CACHE --> SPLIT
+    SPLIT --> FW{"Local Testing<br/>firewall on?"}
+    FW -->|on| SIM["Simulated write<br/>(previewed row, no YNAB call)"]
+    FW -->|off| WRITE["applyCategoryBudgetDelta<br/>real YNAB write"]
+    WRITE --> YAPI
+    SIM --> HIST
+    WRITE --> HIST[("distribution_history")]
+
+    T3 --> MOVES["Funds Day Transfer +<br/>Sweep Budgets engines<br/>(gated by Enabled toggles)"]
+    MOVES --> FW
+
+    HIST --> PAGES["Web pages: /, /budget, /transactions,<br/>/exchange, /reserves, ..."]
+    CACHE --> PAGES
+    PAGES --> EXPO["Expo app + home-screen widgets<br/>(via tRPC)"]

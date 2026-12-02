@@ -1,0 +1,349 @@
+diff --git a/android/src/main/java/com/reactnativeandroidwidget/FastPng.java b/android/src/main/java/com/reactnativeandroidwidget/FastPng.java
+new file mode 100644
+index 0000000..18ac540
+--- /dev/null
++++ b/android/src/main/java/com/reactnativeandroidwidget/FastPng.java
+@@ -0,0 +1,84 @@
++package com.reactnativeandroidwidget;
++
++import android.graphics.Bitmap;
++
++import java.io.ByteArrayOutputStream;
++import java.io.DataOutputStream;
++import java.io.IOException;
++import java.io.OutputStream;
++import java.util.zip.CRC32;
++import java.util.zip.Deflater;
++import java.util.zip.DeflaterOutputStream;
++
++/**
++ * A plain, valid 8-bit RGBA PNG writer tuned for speed over size. Android's own
++ * Bitmap.compress(PNG) runs libpng with its full filter search and a mid-level
++ * zlib setting, which is slow for a widget-sized bitmap that is mostly flat
++ * color. Here every row uses filter 0 and zlib's fastest level — a bigger file
++ * for the same pixels, in a fraction of the time.
++ */
++final class FastPng {
++    private FastPng() {}
++
++    static void write(Bitmap bitmap, OutputStream out) throws IOException {
++        final int width = bitmap.getWidth();
++        final int height = bitmap.getHeight();
++        DataOutputStream stream = new DataOutputStream(out);
++
++        stream.write(new byte[]{(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A});
++
++        ByteArrayOutputStream header = new ByteArrayOutputStream(13);
++        DataOutputStream headerData = new DataOutputStream(header);
++        headerData.writeInt(width);
++        headerData.writeInt(height);
++        headerData.writeByte(8); // bit depth
++        headerData.writeByte(6); // color type: RGBA
++        headerData.writeByte(0); // compression
++        headerData.writeByte(0); // filter method
++        headerData.writeByte(0); // no interlace
++        writeChunk(stream, "IHDR", header.toByteArray());
++
++        ByteArrayOutputStream compressed = new ByteArrayOutputStream(64 * 1024);
++        Deflater deflater = new Deflater(Deflater.BEST_SPEED);
++        try {
++            DeflaterOutputStream zlib = new DeflaterOutputStream(compressed, deflater, 64 * 1024);
++            final int rowsPerBatch = 64;
++            int[] pixels = new int[width * rowsPerBatch];
++            byte[] batch = new byte[(1 + width * 4) * rowsPerBatch];
++            for (int top = 0; top < height; top += rowsPerBatch) {
++                int rows = Math.min(rowsPerBatch, height - top);
++                bitmap.getPixels(pixels, 0, width, 0, top, width, rows);
++                int o = 0;
++                for (int r = 0; r < rows; r++) {
++                    batch[o++] = 0; // filter type: none
++                    int base = r * width;
++                    for (int x = 0; x < width; x++) {
++                        int p = pixels[base + x]; // un-premultiplied ARGB
++                        batch[o++] = (byte) (p >> 16);
++                        batch[o++] = (byte) (p >> 8);
++                        batch[o++] = (byte) p;
++                        batch[o++] = (byte) (p >>> 24);
++                    }
++                }
++                zlib.write(batch, 0, o);
++            }
++            zlib.finish();
++        } finally {
++            deflater.end();
++        }
++        writeChunk(stream, "IDAT", compressed.toByteArray());
++        writeChunk(stream, "IEND", new byte[0]);
++        stream.flush();
++    }
++
++    private static void writeChunk(DataOutputStream out, String type, byte[] data) throws IOException {
++        byte[] typeBytes = type.getBytes("US-ASCII");
++        out.writeInt(data.length);
++        out.write(typeBytes);
++        out.write(data);
++        CRC32 crc = new CRC32();
++        crc.update(typeBytes);
++        crc.update(data);
++        out.writeInt((int) crc.getValue());
++    }
++}
+diff --git a/android/src/main/java/com/reactnativeandroidwidget/RNWidget.java b/android/src/main/java/com/reactnativeandroidwidget/RNWidget.java
+index 5650d1e..36276c9 100644
+--- a/android/src/main/java/com/reactnativeandroidwidget/RNWidget.java
++++ b/android/src/main/java/com/reactnativeandroidwidget/RNWidget.java
+@@ -37,6 +37,8 @@ public class RNWidget {
+     private final ReactApplicationContext appContext;
+     private final ReadableMap config;
+     private final String widgetName;
++    // True when only a light layout was drawn (no separate dark one).
++    private boolean lightOnly = false;
+ 
+     private static final int[] listWrappers = {R.id.rn_widget_list_0_wrapper, R.id.rn_widget_list_1_wrapper};
+     private static final int[] lists = {R.id.rn_widget_list_0, R.id.rn_widget_list_1};
+@@ -63,6 +65,9 @@ public class RNWidget {
+         ReadableMap light = config.getMap("light");
+         ReadableMap dark = config.getMap("dark");
+ 
++        // Tap-path work: ask the scheduler for speed (restored at the end).
++        final int previousPriority = android.os.Process.getThreadPriority(android.os.Process.myTid());
++        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
+         ReadableMap configClone = Arguments.makeNativeMap(light.toHashMap());
+         RemoteViews remoteWidgetView = new RemoteViews(appContext.getPackageName(), R.layout.rn_widget);
+ 
+@@ -72,9 +77,14 @@ public class RNWidget {
+             RNWidgetUtil.getWidgetWidth(appContext, widgetId),
+             RNWidgetUtil.getWidgetHeight(appContext, widgetId)
+         );
+-
+-        Bitmap bitmap = drawViewToBitmap(widgetWithViews.getRootView());
+-        Uri bitmapUri = saveBitmapToDisk(widgetId, "light", bitmap);
++        final Bitmap bitmap = drawViewToBitmap(widgetWithViews.getRootView());
++        // Encode the whole-widget image on a pool thread while the list rows
++        // are being encoded on the others; the file just has to exist before
++        // updateAppWidget below. The URI doesn't depend on the file existing.
++        final String rootName = "widget_" + widgetId + "_mode_light.png";
++        java.util.concurrent.Future<?> rootWrite = RNWidgetCollectionService.WRITE_POOL.submit(
++            () -> RNWidgetImageProvider.writeImage(appContext, rootName, bitmap));
++        Uri bitmapUri = RNWidgetImageProvider.getImageUri(appContext, rootName);
+         remoteWidgetView.setImageViewUri(R.id.rn_widget_image_light, bitmapUri);
+ 
+         if (widgetWithViews.getRootAccessibilityLabel() != null) {
+@@ -103,11 +113,13 @@ public class RNWidget {
+         } else {
+             remoteWidgetView.setImageViewUri(R.id.rn_widget_image_dark, bitmapUri);
+ 
++            // No separate dark layout was supplied, so "dark" is identical to
++            // "light": encode each row once and point both at the same file.
++            lightOnly = true;
+             List<CollectionView> collectionViews = widgetWithViews.getCollectionViews();
+             for (int i = 0; i < Math.min(collectionViews.size(), RNWidgetCollectionService.MAX_COLLECTION_WIDGETS); i++) {
+                 CollectionView collectionView = collectionViews.get(i);
+                 RNWidgetCollectionService.storeCollection(appContext, widgetId, i, collectionView.getRenderedViews(), "light");
+-                RNWidgetCollectionService.storeCollection(appContext, widgetId, i, collectionView.getRenderedViews(), "dark");
+             }
+         }
+ 
+@@ -116,8 +128,16 @@ public class RNWidget {
+         }
+         addCollectionViews(widgetId, remoteWidgetView, widgetWithViews);
+ 
++        try {
++            rootWrite.get();
++        } catch (Exception e) {
++            e.printStackTrace();
++        }
++
+         AppWidgetManager.getInstance(appContext)
+             .updateAppWidget(widgetId, remoteWidgetView);
++
++        android.os.Process.setThreadPriority(previousPriority);
+     }
+ 
+     public WritableMap createPreview(int width, int height) throws Exception {
+@@ -290,7 +310,7 @@ public class RNWidget {
+             bundle.putBundle("clickActionData", Arguments.toBundle(collectionViewItem.getClickActionData()));
+             bundle.putInt("imageWidth", collectionViewItem.getBitmap().getWidth());
+             bundle.putString("lightImageName", RNWidgetCollectionService.getImageName(widgetId, collectionId, i, "light"));
+-            bundle.putString("darkImageName", RNWidgetCollectionService.getImageName(widgetId, collectionId, i, "dark"));
++            bundle.putString("darkImageName", RNWidgetCollectionService.getImageName(widgetId, collectionId, i, lightOnly ? "light" : "dark"));
+             
+             // Add item accessibility label if available
+             if (collectionViewItem.getItemAccessibilityLabel() != null) {
+diff --git a/android/src/main/java/com/reactnativeandroidwidget/RNWidgetCollectionService.java b/android/src/main/java/com/reactnativeandroidwidget/RNWidgetCollectionService.java
+index f818d97..a8fb20f 100644
+--- a/android/src/main/java/com/reactnativeandroidwidget/RNWidgetCollectionService.java
++++ b/android/src/main/java/com/reactnativeandroidwidget/RNWidgetCollectionService.java
+@@ -23,12 +23,49 @@ import java.util.List;
+ public class RNWidgetCollectionService extends RemoteViewsService {
+     public static final int MAX_COLLECTION_WIDGETS = 2;
+ 
++    // Encoding each row to disk is independent CPU work, so spread it across a
++    // few cores instead of doing 26+ encodes one after another.
++    static final java.util.concurrent.ExecutorService WRITE_POOL =
++        java.util.concurrent.Executors.newFixedThreadPool(
++            Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors())),
++            // High priority: this runs on the user's tap path, and after a
++            // stretch of idle the scheduler is otherwise slow to give it speed.
++            runnable -> new Thread(() -> {
++                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
++                runnable.run();
++            }));
++
++    // Pixel fingerprint of the last image written for each row file. A tap
++    // usually changes one or two rows, so the rest don't need re-encoding.
++    private static final java.util.concurrent.ConcurrentHashMap<String, Integer> WRITTEN_HASHES =
++        new java.util.concurrent.ConcurrentHashMap<>();
++
+     public static void storeCollection(ReactApplicationContext context, int widgetId, int collectionId, List<CollectionViewItem> collectionViewItems, String mode) {
+-        RNWidgetImageProvider.deleteCollectionImages(context, widgetId, collectionId, mode);
++        RNWidgetImageProvider.deleteCollectionImagesFrom(context, widgetId, collectionId, mode, collectionViewItems.size());
++        List<java.util.concurrent.Future<?>> pending = new ArrayList<>();
+         for (int i = 0; i < collectionViewItems.size(); i++) {
+-            CollectionViewItem item = collectionViewItems.get(i);
+-
+-            RNWidgetImageProvider.writeImage(context, getImageName(widgetId, collectionId, i, mode), item.getBitmap());
++            final CollectionViewItem item = collectionViewItems.get(i);
++            final String name = getImageName(widgetId, collectionId, i, mode);
++            pending.add(WRITE_POOL.submit(() -> {
++                android.graphics.Bitmap bmp = item.getBitmap();
++                int w = bmp.getWidth();
++                int h = bmp.getHeight();
++                int[] pixels = new int[w * h];
++                bmp.getPixels(pixels, 0, w, 0, 0, w, h);
++                int hash = 31 * java.util.Arrays.hashCode(pixels) + w * 7919 + h;
++                if (Integer.valueOf(hash).equals(WRITTEN_HASHES.get(name)) && RNWidgetImageProvider.imageExists(context, name)) {
++                    return;
++                }
++                RNWidgetImageProvider.writeImage(context, name, bmp);
++                WRITTEN_HASHES.put(name, hash);
++            }));
++        }
++        for (java.util.concurrent.Future<?> f : pending) {
++            try {
++                f.get();
++            } catch (Exception e) {
++                e.printStackTrace();
++            }
+         }
+     }
+ 
+diff --git a/android/src/main/java/com/reactnativeandroidwidget/RNWidgetImageProvider.java b/android/src/main/java/com/reactnativeandroidwidget/RNWidgetImageProvider.java
+index 0f963f0..259676d 100644
+--- a/android/src/main/java/com/reactnativeandroidwidget/RNWidgetImageProvider.java
++++ b/android/src/main/java/com/reactnativeandroidwidget/RNWidgetImageProvider.java
+@@ -73,6 +73,27 @@ public class RNWidgetImageProvider extends ContentProvider {
+         deleteImages(context, "widget_" + widgetId + "_mode_" + mode + "_collection_" + collectionId + "_");
+     }
+ 
++    /** Removes only the rows past `keepCount` (rows that no longer exist); rows that remain are
++     * overwritten in place, or left alone if their pixels haven't changed. */
++    static void deleteCollectionImagesFrom(Context context, int widgetId, int collectionId, String mode, int keepCount) {
++        final String prefix = "widget_" + widgetId + "_mode_" + mode + "_collection_" + collectionId + "_";
++        File[] files = getFolderWithImages(context).listFiles(pathname -> pathname.getName().startsWith(prefix));
++        if (files == null) return;
++        for (File f : files) {
++            String name = f.getName();
++            try {
++                int index = Integer.parseInt(name.substring(prefix.length(), name.length() - 4));
++                if (index >= keepCount) f.delete();
++            } catch (Exception e) {
++                f.delete();
++            }
++        }
++    }
++
++    static boolean imageExists(Context context, String imageName) {
++        return new File(getFolderWithImages(context), imageName).exists();
++    }
++
+     private static void deleteImages(Context context, String prefix) {
+         File folder = getFolderWithImages(context);
+         File[] files = folder.listFiles(pathname -> pathname.getName().startsWith(prefix));
+@@ -94,7 +115,14 @@ public class RNWidgetImageProvider extends ContentProvider {
+         FileOutputStream fos = null;
+         try {
+             fos = new FileOutputStream(file);
+-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos);
++            try {
++                FastPng.write(bitmap, new java.io.BufferedOutputStream(fos, 64 * 1024));
++            } catch (Exception fast) {
++                // Fall back to the stock encoder rather than leave a broken image.
++                fos.close();
++                fos = new FileOutputStream(file);
++                bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos);
++            }
+         } catch (Exception e) {
+             e.printStackTrace();
+         } finally {
+diff --git a/android/src/main/java/com/reactnativeandroidwidget/builder/widget/ImageWidget.java b/android/src/main/java/com/reactnativeandroidwidget/builder/widget/ImageWidget.java
+index 1615823..46553af 100644
+--- a/android/src/main/java/com/reactnativeandroidwidget/builder/widget/ImageWidget.java
++++ b/android/src/main/java/com/reactnativeandroidwidget/builder/widget/ImageWidget.java
+@@ -43,13 +43,31 @@ public class ImageWidget extends BaseWidget<ImageView> {
+         view.setImageDrawable(bitmapDrawable);
+     }
+ 
++    // Decoded + scaled local pictures, kept for the life of the process: the same few
++    // pictures are drawn on every redraw, and the file for a given path never changes.
++    private static final android.util.LruCache<String, Bitmap> PICTURES =
++        new android.util.LruCache<String, Bitmap>(8 * 1024 * 1024) {
++            @Override
++            protected int sizeOf(String key, Bitmap value) {
++                return value.getByteCount();
++            }
++        };
++
+     private Bitmap getBitmapFromURL(String src, int width, int height) {
++        final boolean cacheable = src.startsWith("file://");
++        final String cacheKey = src + "|" + width + "x" + height;
++        if (cacheable) {
++            Bitmap hit = PICTURES.get(cacheKey);
++            if (hit != null) return hit;
++        }
+         try {
+-            Bitmap bitmap = ResourceUtils.getBitmap(appContext, src);
++            Bitmap bitmap = ResourceUtils.getBitmap(appContext, src, width, height);
+             if (bitmap == null) {
+                 return null;
+             }
+-            return Bitmap.createScaledBitmap(bitmap, width, height, true);
++            Bitmap scaled = Bitmap.createScaledBitmap(bitmap, width, height, true);
++            if (cacheable) PICTURES.put(cacheKey, scaled);
++            return scaled;
+         } catch (IOException e) {
+             e.printStackTrace();
+             return null;
+diff --git a/android/src/main/java/com/reactnativeandroidwidget/builder/widget/utils/ResourceUtils.java b/android/src/main/java/com/reactnativeandroidwidget/builder/widget/utils/ResourceUtils.java
+index f693e2d..0cfc6c2 100644
+--- a/android/src/main/java/com/reactnativeandroidwidget/builder/widget/utils/ResourceUtils.java
++++ b/android/src/main/java/com/reactnativeandroidwidget/builder/widget/utils/ResourceUtils.java
+@@ -48,6 +48,28 @@ public class ResourceUtils {
+         }
+     }
+ 
++    /**
++     * Like getBitmap, but for a local file it decodes at (roughly) the size it
++     * will be drawn at instead of at the picture's full resolution — a photo
++     * shown in a 40dp slot doesn't need all of its megapixels.
++     */
++    public static Bitmap getBitmap(ReactApplicationContext context, String source, int reqWidth, int reqHeight) throws IOException {
++        if (source.startsWith("file://") && reqWidth > 0 && reqHeight > 0) {
++            String path = source.replaceFirst("file://", "");
++            BitmapFactory.Options bounds = new BitmapFactory.Options();
++            bounds.inJustDecodeBounds = true;
++            BitmapFactory.decodeFile(path, bounds);
++            int sample = 1;
++            while (bounds.outWidth / (sample * 2) >= reqWidth && bounds.outHeight / (sample * 2) >= reqHeight) {
++                sample *= 2;
++            }
++            BitmapFactory.Options options = new BitmapFactory.Options();
++            options.inSampleSize = sample;
++            return BitmapFactory.decodeFile(path, options);
++        }
++        return getBitmap(context, source);
++    }
++
+     public static SVG getSvg(ReactApplicationContext context, String source) throws IOException, SVGParseException {
+         if (isResource(source)) {
+             int resourceId = getResourceId(context, "raw", source);

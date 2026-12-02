@@ -1,0 +1,2 @@
+# pnpm patch files must keep exact bytes (LF) on every OS so their hash stays stable.
+patches/*.patch text eol=lf
